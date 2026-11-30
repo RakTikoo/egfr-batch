@@ -30,6 +30,9 @@ crash — it silently returns a wrong number for every row.
 (Python 3.10+, no dependencies, runs offline). Details under
 [Install](#install).
 
+
+![egfr-batch terminal demo](docs/demo.gif)
+
 ## Demo
 
 Input (`examples/patients.csv`):
