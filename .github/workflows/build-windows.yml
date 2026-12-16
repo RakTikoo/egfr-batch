@@ -34,7 +34,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Smoke test - real run
         run: |
-          .\dist\egfr-batch.exe convert examples/patients.csv --scr-unit mg/dL --out smoke_egfr.csv
+          .\dist\egfr-batch.exe convert examples/patients.csv --scr-unit mg/dL --scys-unit mg/L --out smoke_egfr.csv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path smoke_egfr.csv)) { exit 1 }
       - uses: actions/upload-artifact@v4
