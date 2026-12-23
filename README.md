@@ -1,4 +1,4 @@
-# egfr-batch — batch-compute CKD-EPI 2021 eGFR from a CSV
+# egfr-batch — batch-compute eGFR from a CSV (CKD-EPI 2021 for adults, bedside Schwartz for children)
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/RakTikoo/egfr-batch)
 
@@ -25,6 +25,12 @@ If you do not state `--scr-unit`, `egfr-batch` refuses and tells you
 why. That refusal is the product: mg/dL and µmol/L readings of the same
 blood sample differ by a factor of 88.4, and guessing wrong does not
 crash — it silently returns a wrong number for every row.
+
+For children there is a separate paediatric mode,
+`--paediatric-schwartz`, using the published bedside Schwartz
+equation (Schwartz et al. 2009) instead of the adult CKD-EPI
+equations. The two modes never mix: each refuses the other's ages.
+See [Paediatric mode](#paediatric-mode-bedside-schwartz) below.
 
 **Quick install:** `pip install egfr-batch`
 (Python 3.10+, no dependencies, runs offline). Details under
@@ -109,14 +115,14 @@ Or install the wheel straight from this repo's release assets (no package
 registry involved):
 
 ```sh
-pip install https://github.com/RakTikoo/egfr-batch/releases/download/v0.1.0/egfr_batch-0.1.0-py3-none-any.whl
+pip install https://github.com/RakTikoo/egfr-batch/releases/download/v0.2.0/egfr_batch-0.2.0-py3-none-any.whl
 ```
 
 Or install from the git repo with pipx or uv:
 
 ```sh
-pipx install git+https://github.com/RakTikoo/egfr-batch.git@v0.1.0
-uv tool install --from git+https://github.com/RakTikoo/egfr-batch.git@v0.1.0 egfr-batch
+pipx install git+https://github.com/RakTikoo/egfr-batch.git@v0.2.0
+uv tool install --from git+https://github.com/RakTikoo/egfr-batch.git@v0.2.0 egfr-batch
 ```
 
 With Homebrew (macOS/Linux):
@@ -141,28 +147,39 @@ scoop install egfr-batch
 egfr-batch convert FILE --scr-unit mg/dL|umol/L [--scys-unit mg/L]
                    [--cockcroft-gault --cg-weight actual|ideal|adjusted]
                    [--deindex] [--out FILE]
+egfr-batch convert FILE --scr-unit mg/dL|umol/L --paediatric-schwartz
+                   [--out FILE]
 egfr-batch single --age YEARS --sex F|M --scr VALUE --scr-unit UNIT
                   [--scys VALUE --scys-unit mg/L] [same options]
+egfr-batch single --age YEARS --scr VALUE --scr-unit UNIT
+                  --height-cm CM --paediatric-schwartz
 egfr-batch check
 ```
 
 Input CSV columns:
 
-- `age` — years. **Ages under 18 are refused**: the CKD-EPI 2021
-  equations are adult equations (NIDDK: ages 18 and older). There is
-  no paediatric equation in this tool. Ages over 130 are also
-  refused as implausible.
-- `sex` — `F`/`M` (also `female`/`male`). The published equations
-  define coefficients for female and male only.
+- `age` — years. In the default adult mode, **ages under 18 are
+  refused**: the CKD-EPI 2021 equations are adult equations (NIDDK:
+  ages 18 and older). In `--paediatric-schwartz` mode the rule is
+  reversed: only ages under 18 are computed, and a row aged 18 or
+  over refuses the run. Ages over 130 are also refused as
+  implausible.
+- `sex` — `F`/`M` (also `female`/`male`). The adult equations define
+  coefficients for female and male only. The bedside Schwartz
+  equation has no sex term, so the paediatric mode neither requires
+  nor uses this column.
 - `creatinine` — serum creatinine, in the unit you declare with
   `--scr-unit`. Creatinine should be standardised (IDMS-traceable),
   as the equations assume.
 - `cystatin_c` — optional; serum cystatin C. If any row has a value,
   `--scys-unit mg/L` is required (NIDDK publishes cystatin C in mg/L
   with no conversion). Rows with an empty cell simply get no
-  eGFRcr-cys value.
-- `height_cm`, `weight_kg` — optional; used only by `--deindex` and by
-  Cockcroft-Gault weight choices that need them.
+  eGFRcr-cys value. Not used by the paediatric mode.
+- `height_cm` — **required in `--paediatric-schwartz` mode** (the
+  equation is built on height); otherwise optional, used only by
+  `--deindex` and by Cockcroft-Gault weight choices that need it.
+- `weight_kg` — optional; used only by `--deindex` and by
+  Cockcroft-Gault weight choices that need it.
 
 Aliases (`scr`, `scys`, `gender`, `height`, `weight`) are accepted.
 
@@ -183,10 +200,68 @@ Options:
 - `--deindex` — also report eGFR in mL/min (not per 1.73 m²):
   indexed value × BSA / 1.73, with BSA from the Mosteller formula.
   Needs `height_cm` and `weight_kg` on every row.
+- `--paediatric-schwartz` — paediatric mode: compute the bedside
+  Schwartz equation (below) instead of the adult equations. Under-18
+  rows only, `height_cm` required on every row, and the adult options
+  (`--scys-unit`, `--cockcroft-gault`, `--deindex`) are refused in
+  this mode.
 
 One bad row refuses the whole run, with the row number in the error,
 and no output file is written — a partial batch with silently missing
 values is worse than no batch.
+
+## Paediatric mode (bedside Schwartz)
+
+> **Research and educational tool only. Not a medical device. This
+> mode, like the rest of the tool, does published-formula arithmetic
+> only — no diagnosis, staging, or interpretation.**
+
+Children are not small adults for eGFR: the CKD-EPI equations were
+developed in adults, so this tool computes children with the
+equation published for them — the **bedside Schwartz equation**
+(Schwartz et al., *J Am Soc Nephrol* 2009;20:629–637, from the CKiD
+cohort of children aged 1 to 16 years):
+
+```
+eGFR (mL/min/1.73 m2) = 0.413 × height (cm) / creatinine (mg/dL)
+```
+
+One constant, 0.413, for every child; no age, sex or weight term —
+height stands in for body size. The constant presupposes a
+standardised (IDMS-traceable, enzymatic) creatinine assay, the same
+assumption the adult equations make.
+
+```console
+$ egfr-batch convert examples/children.csv --scr-unit mg/dL \
+      --paediatric-schwartz --out examples/children_egfr.csv
+computed 4 rows from examples/children.csv
+  creatinine unit declared: mg/dL (converted values are in scr_used_mg_dl)
+  eGFR (bedside Schwartz): Schwartz et al. 2009 (CKiD), all 4 rows
+  output     : examples/children_egfr.csv
+```
+
+```csv
+id,age,sex,creatinine,height_cm,scr_used_mg_dl,egfr_schwartz_ml_min_1.73m2,egfr_schwartz_equation
+C01,8,F,0.6,128,0.6000,88.1,Bedside Schwartz eGFR (Schwartz et al. J Am Soc Nephrol 2009; CKiD)
+C02,12,M,1.0,140,1.0000,57.8,Bedside Schwartz eGFR (Schwartz et al. J Am Soc Nephrol 2009; CKiD)
+C03,10,F,0.6,120,0.6000,82.6,Bedside Schwartz eGFR (Schwartz et al. J Am Soc Nephrol 2009; CKiD)
+C04,9,M,1.1,120,1.1000,45.1,Bedside Schwartz eGFR (Schwartz et al. J Am Soc Nephrol 2009; CKiD)
+```
+
+(These four rows are published worked examples: 128 cm / 0.6 mg/dL →
+88.1, 140 cm / 1.0 → 57.8, 120 cm / 0.6 → 82.6, 120 cm / 1.1 → 45.1.
+The tests pin all of them.)
+
+The separation is enforced, not just documented:
+
+- Every row must be under 18. An adult row in the same file refuses
+  the whole run — the two equations can never mix silently in one
+  output.
+- The result column is `egfr_schwartz_ml_min_1.73m2` with its own
+  provenance column naming the Schwartz equation, so no row can be
+  mistaken for a CKD-EPI result.
+- Creatinine unit rules are unchanged: `--scr-unit` is required and
+  never guessed, and µmol/L is converted with the same ÷ 88.4 factor.
 
 ### Verify your install
 
@@ -212,6 +287,11 @@ adjusted.
 - **eGFRcr-cys — CKD-EPI 2021**:
   `135 × min(Scr/κ, 1)^α × max(Scr/κ, 1)^−0.544 × min(Scys/0.8, 1)^−0.323 × max(Scys/0.8, 1)^−0.778 × 0.9961^Age × 0.963 [female]`,
   α = −0.219 (F) / −0.144 (M), Scys in mg/L.
+- **Bedside Schwartz** (Schwartz et al., *J Am Soc Nephrol*
+  2009;20:629–637; CKiD cohort): `0.413 × height (cm) / Scr (mg/dL)`,
+  mL/min/1.73 m². Children only, in its own `--paediatric-schwartz`
+  mode; the single constant 0.413 presupposes IDMS-traceable
+  enzymatic creatinine.
 - **Cockcroft-Gault** (1976): `((140 − Age) × Weight) / (72 × Scr) × 0.85 [female]`, mL/min.
 - **BSA** (Mosteller 1987): `sqrt(height_cm × weight_kg / 3600)` m².
 - **Ideal body weight** (Devine): 50 kg (M) / 45.5 kg (F) + 2.3 kg per
@@ -231,13 +311,21 @@ precision.
   clinical judgement this software does not make.
 - **Not a medical device.** Research and educational use only. Verify
   results independently before any clinical use.
-- **Adults only.** Ages under 18 are refused. The equations were
-  developed and validated in adults; children need a paediatric
-  equation, which this tool does not implement.
+- **Two populations, two equations, never mixed.** The adult CKD-EPI
+  equations refuse ages under 18; the bedside Schwartz mode refuses
+  ages 18 and over. Neither equation is extrapolated into the other's
+  population, and one run computes one equation family only.
+- **The Schwartz cohort was narrower than "under 18".** The bedside
+  equation was derived in children aged 1 to 16 years with chronic
+  kidney disease, with measured GFR roughly 15–75 mL/min/1.73 m².
+  This tool applies the published arithmetic to any under-18 row it
+  is given; whether the equation is appropriate for a particular
+  child is a clinical judgement it does not make.
 - **Assay assumptions are yours.** The CKD-EPI equations assume
   standardised (IDMS-traceable) creatinine and reference-standardised
-  cystatin C. The tool cannot tell whether your laboratory values meet
-  that assumption.
+  cystatin C, and the Schwartz constant 0.413 presupposes an
+  IDMS-traceable enzymatic creatinine. The tool cannot tell whether
+  your laboratory values meet that assumption.
 - **Cockcroft-Gault weight choice matters.** Actual, ideal and
   adjusted body weight can differ a lot for the same person; that is
   why the tool forces you to declare the choice and records it per
@@ -257,19 +345,24 @@ precision.
 $ python3 run_tests.py
 ```
 
-49 tests (stdlib `unittest`, no dependencies): eGFRcr oracle cases
+66 tests (stdlib `unittest`, no dependencies): eGFRcr oracle cases
 computed by hand from the NIDDK-published equation and cross-checked
 against independently published worked examples (M/60/Scr 1.2 → 69.2,
 M/65/Scr 1.2 → 67.1, and seven more published roundings); eGFRcr-cys
 oracle cases including both-breakpoint boundary cases that reduce to
-a closed form; boundary cases at Scr = κ for both sexes; the ÷88.4
-unit conversion; the female factors; Cockcroft-Gault, Devine IBW,
-adjusted weight, Mosteller BSA and de-indexing against hand-computed
-values; and every refusal rule (missing unit, cystatin C without a
-declared unit, age under 18, missing/non-numeric/non-positive values,
-Cockcroft-Gault without a declared weight choice) — all of which must
-fail with clean one-line errors, never tracebacks, and never write a
-partial output file.
+a closed form; boundary cases at Scr = κ for both sexes; bedside
+Schwartz oracle cases computed by hand from the 2009 equation and
+cross-checked against published worked examples (128 cm/Scr 0.6 →
+88.1, 140 cm/1.0 → 57.8, 120 cm/0.6 → 82.6, 100 cm/0.5 → 82.6,
+120 cm/1.1 → 45.1); the ÷88.4 unit conversion; the female factors;
+Cockcroft-Gault, Devine IBW, adjusted weight, Mosteller BSA and
+de-indexing against hand-computed values; and every refusal rule
+(missing unit, cystatin C without a declared unit, age under 18 in
+adult mode, age 18 or over in paediatric mode, mixed-age files in
+paediatric mode, missing height in paediatric mode,
+missing/non-numeric/non-positive values, Cockcroft-Gault without a
+declared weight choice) — all of which must fail with clean one-line
+errors, never tracebacks, and never write a partial output file.
 
 ## Use with an AI agent
 

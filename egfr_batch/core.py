@@ -10,6 +10,12 @@ Everything here is published-formula arithmetic, and nothing else:
 - Cockcroft-Gault creatinine clearance (Cockcroft & Gault, Nephron
   1976;16:31-41), only when the caller explicitly asks for it and
   explicitly declares which body weight to use.
+- The bedside Schwartz equation for children (Schwartz et al., "New
+  equations to estimate GFR in children with CKD", J Am Soc Nephrol
+  2009;20:629-637, from the CKiD cohort): eGFR = 0.413 x height (cm)
+  / Scr (mg/dL). It lives behind its own mode and its own age rule
+  (under 18 only), completely separate from the adult equations
+  above: the two families never run in the same invocation.
 - Body surface area by the Mosteller formula (Mosteller, NEJM
   1987;317:1098), used only to de-index an indexed eGFR
   (multiply by BSA / 1.73) when the caller explicitly asks for it.
@@ -24,7 +30,9 @@ unit NIDDK publishes for it ("cystatin C does not require unit
 conversion"), and the caller must declare that unit explicitly too.
 
 The adult CKD-EPI equations are for ages 18 and older (NIDDK). Younger
-ages are refused, not extrapolated.
+ages are refused, not extrapolated. The bedside Schwartz equation is
+the mirror image: it is for children (the CKiD derivation cohort was
+aged 1 to 16 years), and ages 18 and older are refused in that mode.
 """
 
 from __future__ import annotations
@@ -57,9 +65,20 @@ SCYS_UNITS = ("mg/L",)
 
 MIN_ADULT_AGE = 18.0
 
+# --- Published constant: bedside Schwartz (2009) ---------------------------
+# eGFR = k x height (cm) / Scr (mg/dL), k = 0.413 for every child.
+# The single constant presupposes an IDMS-traceable (enzymatic)
+# creatinine assay; it replaced the older age/sex-specific Schwartz
+# constants when assays were standardised. Source: Schwartz et al.,
+# J Am Soc Nephrol 2009;20:629-637 (abstract: "with height measured
+# in cm, a bedside calculation of 0.413*(height/serum creatinine)").
+SCHWARTZ_K = 0.413
+
 EQUATION_CR = "CKD-EPI 2021 eGFRcr (Inker et al. NEJM 2021; NIDDK)"
 EQUATION_CRCYS = "CKD-EPI 2021 eGFRcr-cys (Inker et al. NEJM 2021; NIDDK)"
 EQUATION_CG = "Cockcroft-Gault CrCl (Cockcroft & Gault 1976)"
+EQUATION_SCHWARTZ = ("Bedside Schwartz eGFR (Schwartz et al. "
+                     "J Am Soc Nephrol 2009; CKiD)")
 
 # Built-in reference case, also used by `egfr-batch check` and the tests.
 # A 60-year-old male with Scr 1.2 mg/dL. Independently published worked
@@ -135,6 +154,42 @@ def validate_age(age, where=""):
             "this tool refuses to apply them to younger ages.")
     if age > 130:
         raise EgfrError(f"{where}age {age:g} is not plausible as years.")
+
+
+def validate_age_paediatric(age, where=""):
+    """Age rule for the bedside Schwartz mode: under 18 only.
+
+    The adult equations refuse under-18s; this mode is the mirror
+    image and refuses 18 and over, so a run can never mix the two
+    equation families silently.
+    """
+    if age is None or not math.isfinite(age):
+        raise EgfrError(f"{where}age is missing or not a number.")
+    if age <= 0:
+        raise EgfrError(f"{where}age {age:g} is not plausible as years.")
+    if age >= MIN_ADULT_AGE:
+        raise EgfrError(
+            f"{where}age {age:g} is 18 or over. The bedside Schwartz "
+            "equation is a paediatric equation (Schwartz et al. 2009, "
+            "derived in children aged 1 to 16); --paediatric-schwartz "
+            "refuses adult ages. Drop the flag to use the adult "
+            "CKD-EPI 2021 equations for this row.")
+
+
+def egfr_schwartz(height_cm, scr_mgdl):
+    """Bedside Schwartz (2009) eGFR for a child, mL/min/1.73 m2.
+
+    eGFR = 0.413 x height (cm) / Scr (mg/dL)
+
+    Height and standardised (IDMS-traceable) serum creatinine only:
+    the published bedside equation has no age, sex or weight term --
+    height stands in for body size. The age rule (under 18) is
+    enforced by validate_age_paediatric at the CLI layer, the same
+    way the adult functions rely on validate_age.
+    """
+    validate_positive(height_cm, "height_cm")
+    validate_positive(scr_mgdl, "creatinine")
+    return SCHWARTZ_K * height_cm / scr_mgdl
 
 
 def validate_sex(sex):

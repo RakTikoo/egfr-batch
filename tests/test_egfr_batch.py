@@ -32,6 +32,14 @@ published worked examples, which round to whole numbers:
   Cockcroft-Gault, Devine IBW, adjusted weight and Mosteller BSA
   expected values were likewise computed by hand from the published
   formulas (arithmetic shown in the test comments).
+
+  Bedside Schwartz (2009): eGFR = 0.413 x height (cm) / Scr (mg/dL),
+  Schwartz et al., J Am Soc Nephrol 2009;20:629-637 (the paper's own
+  abstract states the bedside form: "with height measured in cm, a
+  bedside calculation of 0.413*(height/serum creatinine)"). Expected
+  values below were computed by hand from that equation (arithmetic
+  shown) and cross-checked against independently published worked
+  examples, listed per case in SchwartzOracleTests.
 """
 
 import csv
@@ -148,6 +156,56 @@ class EgfrCrCysOracleTests(unittest.TestCase):
         below = core.egfr_cr_cys(60, "M", 1.2, 0.8 * 0.999)
         above = core.egfr_cr_cys(60, "M", 1.2, 0.8 * 1.001)
         self.assertLess(abs(below - above) / above, 0.005)
+
+
+class SchwartzOracleTests(unittest.TestCase):
+    CASES = [
+        # (height_cm, scr_mg_dl, hand-computed, published rounded, source)
+        # 0.413 x 128 = 52.864; 52.864 / 0.6 = 88.1067
+        #   published worked example (8-year-old, 128 cm, Scr 0.6): 88.1,
+        #   rounded to 88 in the source's summary table (medsyncpro
+        #   bedside Schwartz calculator page).
+        (128, 0.6, 88.1067, 88.1),
+        # 0.413 x 140 = 57.82; / 1.0 = 57.82
+        #   published worked example: 57.8 (magentlab Schwartz page).
+        (140, 1.0, 57.82, 57.8),
+        # 0.413 x 120 = 49.56; / 0.6 = 82.6 exactly
+        #   published worked example: 82.6 (clinicalbiostats tutorial).
+        (120, 0.6, 82.6, 82.6),
+        # 0.413 x 100 = 41.3; / 0.5 = 82.6 exactly
+        #   published worked example: 82.6 (renalcarematters guide).
+        (100, 0.5, 82.6, 82.6),
+        # 0.413 x 120 = 49.56; / 1.1 = 45.0545
+        #   published worked example: 45.1 (magentlab Schwartz page).
+        (120, 1.1, 45.0545, 45.1),
+    ]
+
+    def test_oracle_cases(self):
+        for height, scr, expected, published in self.CASES:
+            with self.subTest(height=height, scr=scr):
+                got = core.egfr_schwartz(height, scr)
+                self.assertAlmostEqual(got, expected, delta=0.02)
+                self.assertAlmostEqual(got, published, delta=0.6)
+
+    def test_constant_is_the_published_one(self):
+        # k = 0.413 exactly (Schwartz et al. 2009): height 100 cm and
+        # Scr 1.0 mg/dL must give exactly 41.3.
+        self.assertAlmostEqual(core.egfr_schwartz(100.0, 1.0), 41.3,
+                               places=9)
+
+    def test_nonpositive_inputs_refused(self):
+        for height, scr in ((0, 0.5), (-120.0, 0.5), (120.0, 0),
+                            (120.0, -0.5)):
+            with self.assertRaises(EgfrError):
+                core.egfr_schwartz(height, scr)
+
+    def test_paediatric_age_rule(self):
+        # Under 18 accepted, 18 and over refused, non-positive refused.
+        core.validate_age_paediatric(1)
+        core.validate_age_paediatric(17.99)
+        for bad in (18, 40, 0, -2):
+            with self.assertRaises(EgfrError):
+                core.validate_age_paediatric(bad)
 
 
 class UnitConversionTests(unittest.TestCase):
@@ -448,6 +506,158 @@ class ReviewRegressionTests(unittest.TestCase):
             core.cg_weight_kg("ideal", "F", 100.0, 40.0)
         with self.assertRaises(EgfrError):
             core.cg_weight_kg("adjusted", "F", 100.0, 40.0)
+
+
+CSV_PAEDIATRIC = "id,age,sex,creatinine,height_cm\n" \
+                 "C01,8,F,0.6,128\n" \
+                 "C02,12,M,1.0,140\n"
+
+
+class CliPaediatricConvertTests(unittest.TestCase):
+    def _convert(self, tmp, text=CSV_PAEDIATRIC, *extra):
+        src = write_csv(tmp, text)
+        out = Path(tmp) / "out.csv"
+        proc = run_cli("convert", str(src), "--out", str(out), *extra)
+        return proc, out
+
+    def test_end_to_end_mgdl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, CSV_PAEDIATRIC,
+                                      "--scr-unit", "mg/dL",
+                                      "--paediatric-schwartz")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("bedside Schwartz", proc.stdout)
+            with out.open() as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertEqual(len(rows), 2)
+            # Hand-computed: 0.413 x 128 / 0.6 = 88.1067 -> 88.1;
+            # 0.413 x 140 / 1.0 = 57.82 -> 57.8.
+            self.assertEqual(rows[0]["egfr_schwartz_ml_min_1.73m2"],
+                             "88.1")
+            self.assertEqual(rows[1]["egfr_schwartz_ml_min_1.73m2"],
+                             "57.8")
+            self.assertIn("Schwartz", rows[0]["egfr_schwartz_equation"])
+            self.assertIn("2009", rows[0]["egfr_schwartz_equation"])
+            # No adult columns may appear in a paediatric run.
+            self.assertNotIn("egfr_cr_ml_min_1.73m2", rows[0])
+            self.assertNotIn("egfr_cr_cys_ml_min_1.73m2", rows[0])
+
+    def test_sex_column_not_required(self):
+        # The Schwartz equation has no sex term, so a paediatric file
+        # without a sex column must still compute.
+        text = "age,creatinine,height_cm\n8,0.6,128\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text, "--scr-unit", "mg/dL",
+                                      "--paediatric-schwartz")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            with out.open() as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertEqual(rows[0]["egfr_schwartz_ml_min_1.73m2"],
+                             "88.1")
+
+    def test_umol_matches_mgdl(self):
+        # 53.04 umol/L is exactly 0.6 mg/dL (53.04 / 88.4), so the
+        # 128 cm case must reproduce the 88.1 oracle value.
+        text = "age,creatinine,height_cm\n8,53.04,128\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text, "--scr-unit", "umol/L",
+                                      "--paediatric-schwartz")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            with out.open() as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertEqual(rows[0]["scr_used_mg_dl"], "0.6000")
+            self.assertEqual(rows[0]["egfr_schwartz_ml_min_1.73m2"],
+                             "88.1")
+
+    def test_missing_scr_unit_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, CSV_PAEDIATRIC,
+                                      "--paediatric-schwartz")
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("refuses to guess", proc.stderr)
+            self.assertFalse(out.exists())
+
+    def test_mixed_adult_row_refused_no_output(self):
+        text = ("age,sex,creatinine,height_cm\n"
+                "8,F,0.6,128\n"
+                "40,M,1.0,175\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text, "--scr-unit", "mg/dL",
+                                      "--paediatric-schwartz")
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("row 2", proc.stderr)
+            self.assertIn("18 or over", proc.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_missing_height_value_refused(self):
+        text = "age,sex,creatinine,height_cm\n8,F,0.6,\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text, "--scr-unit", "mg/dL",
+                                      "--paediatric-schwartz")
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("height_cm is missing", proc.stderr)
+            self.assertFalse(out.exists())
+
+    def test_missing_height_column_refused(self):
+        text = "age,sex,creatinine\n8,F,0.6\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, _ = self._convert(tmp, text, "--scr-unit", "mg/dL",
+                                    "--paediatric-schwartz")
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("'height_cm' not found", proc.stderr)
+
+    def test_adult_options_refused_in_paediatric_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(
+                tmp, CSV_PAEDIATRIC, "--scr-unit", "mg/dL",
+                "--paediatric-schwartz", "--cockcroft-gault",
+                "--cg-weight", "actual")
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("--paediatric-schwartz", proc.stderr)
+            self.assertFalse(out.exists())
+
+
+class CliPaediatricSingleTests(unittest.TestCase):
+    def test_single_paediatric_no_sex_needed(self):
+        proc = run_cli("single", "--age", "8", "--scr", "0.6",
+                       "--scr-unit", "mg/dL", "--height-cm", "128",
+                       "--paediatric-schwartz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("88.1 mL/min/1.73 m2", proc.stdout)
+        self.assertIn("Schwartz", proc.stdout)
+
+    def test_single_paediatric_adult_age_refused(self):
+        proc = run_cli("single", "--age", "18", "--scr", "0.6",
+                       "--scr-unit", "mg/dL", "--height-cm", "170",
+                       "--paediatric-schwartz")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("18 or over", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_single_paediatric_without_height_refused(self):
+        proc = run_cli("single", "--age", "8", "--scr", "0.6",
+                       "--scr-unit", "mg/dL", "--paediatric-schwartz")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("--height-cm", proc.stderr)
+
+    def test_single_paediatric_with_deindex_refused(self):
+        proc = run_cli("single", "--age", "8", "--scr", "0.6",
+                       "--scr-unit", "mg/dL", "--height-cm", "128",
+                       "--weight-kg", "30", "--paediatric-schwartz",
+                       "--deindex")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("--paediatric-schwartz", proc.stderr)
+
+    def test_single_adult_without_sex_refused_cleanly(self):
+        # --sex became optional at the argparse level only so the
+        # paediatric mode can omit it; adult mode must still refuse
+        # its absence with a clean error, never a traceback.
+        proc = run_cli("single", "--age", "60", "--scr", "1.2",
+                       "--scr-unit", "mg/dL")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("--sex is required", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
 
 
 class CliSingleAndCheckTests(unittest.TestCase):

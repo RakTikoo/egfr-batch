@@ -8,6 +8,12 @@ Subcommands:
                      [--scys VALUE --scys-unit mg/L] [same options]
   egfr-batch check   -- verify against a built-in published worked example
 
+With --paediatric-schwartz, convert and single instead compute the
+bedside Schwartz equation (Schwartz et al. 2009) for children: under-18
+rows only, height required, and the adult options (cystatin C,
+Cockcroft-Gault, de-indexing) are refused in that mode, so the two
+equation families can never mix in one run.
+
 --scr-unit has NO default on purpose. Creatinine reported in umol/L is
 88.4 times the same value in mg/dL; guessing the unit is the single
 most dangerous silent error in this calculation, so the tool refuses.
@@ -89,13 +95,21 @@ def build_parser():
     conv.add_argument("--deindex", action="store_true",
                       help="also de-index eGFR to mL/min using BSA "
                            "(Mosteller; needs height_cm and weight_kg)")
+    conv.add_argument("--paediatric-schwartz", action="store_true",
+                      help="paediatric mode: compute the bedside "
+                           "Schwartz equation (Schwartz et al. 2009) "
+                           "instead of the adult CKD-EPI equations; "
+                           "under-18 rows only, height_cm required")
     conv.add_argument("--out", default=None,
                       help="output CSV (default: <input>_egfr.csv)")
 
     single = sub.add_parser(
         "single", help="compute eGFR for one person")
     single.add_argument("--age", type=float, required=True)
-    single.add_argument("--sex", required=True, help="F or M")
+    single.add_argument("--sex", default=None,
+                        help="F or M (required unless "
+                             "--paediatric-schwartz is given; the "
+                             "Schwartz equation has no sex term)")
     single.add_argument("--scr", type=float, required=True,
                         help="serum creatinine value")
     single.add_argument("--scr-unit", default=None,
@@ -112,13 +126,37 @@ def build_parser():
     single.add_argument("--cg-weight", default=None,
                         choices=("actual", "ideal", "adjusted"))
     single.add_argument("--deindex", action="store_true")
+    single.add_argument("--paediatric-schwartz", action="store_true",
+                        help="paediatric mode: bedside Schwartz "
+                             "equation (Schwartz et al. 2009); age "
+                             "under 18 and --height-cm required")
 
     sub.add_parser("check", help="verify the calculator against a "
                                  "built-in published worked example")
     return parser
 
 
+REFUSAL_PAED_COMBO = (
+    "error: {option} is an adult-mode option and cannot be combined "
+    "with --paediatric-schwartz.\n"
+    "The paediatric mode computes only the bedside Schwartz equation "
+    "(Schwartz et al. 2009), which uses height and creatinine alone. "
+    "Drop --paediatric-schwartz to use the adult options.")
+
+
 def _check_option_combinations(args):
+    if getattr(args, "paediatric_schwartz", False):
+        for flag, present in (
+                ("--cockcroft-gault", getattr(args, "cockcroft_gault",
+                                              False)),
+                ("--cg-weight", getattr(args, "cg_weight", None)),
+                ("--deindex", getattr(args, "deindex", False)),
+                ("--scys", getattr(args, "scys", None)),
+                ("--scys-unit", getattr(args, "scys_unit", None))):
+            if present:
+                print(REFUSAL_PAED_COMBO.format(option=flag),
+                      file=sys.stderr)
+                return False
     if getattr(args, "cockcroft_gault", False) and not args.cg_weight:
         print(REFUSAL_CG_WEIGHT, file=sys.stderr)
         return False
@@ -184,6 +222,20 @@ def compute_row(age, sex, scr_mgdl, scys_mg_l, height_cm, weight_kg,
     return out
 
 
+def compute_row_schwartz(scr_mgdl, height_cm):
+    """Compute the bedside Schwartz value for one child. Returns a dict.
+
+    Separate from compute_row on purpose: a paediatric row must never
+    grow adult columns, and an adult row must never grow this one.
+    """
+    out = {}
+    out["scr_used_mg_dl"] = f"{scr_mgdl:.4f}"
+    value = core.egfr_schwartz(height_cm, scr_mgdl)
+    out["egfr_schwartz_ml_min_1.73m2"] = f"{value:.1f}"
+    out["egfr_schwartz_equation"] = core.EQUATION_SCHWARTZ
+    return out
+
+
 def _output_fieldnames(input_fields, computed_rows, has_cys):
     fields = list(input_fields)
     fields.append("scr_used_mg_dl")
@@ -243,14 +295,22 @@ def cmd_convert(args):
                     f"columns '{colmap[canon]}' and '{field}' both map "
                     f"to '{canon}'; keep only one.")
             colmap[canon] = field
-    for required in REQUIRED_COLUMNS:
+    paediatric = args.paediatric_schwartz
+    required_columns = ("age", "creatinine", "height_cm") if paediatric \
+        else REQUIRED_COLUMNS
+    for required in required_columns:
         if required not in colmap:
             raise EgfrError(
                 f"required column '{required}' not found in {args.file}. "
                 f"Available columns: {', '.join(raw_fields)}")
 
     has_cys_values = False
-    if "cystatin_c" in colmap:
+    if paediatric:
+        # The bedside Schwartz equation uses height and creatinine
+        # alone; a cystatin_c column in the file is simply not used,
+        # and its unit is not demanded for an equation that never runs.
+        pass
+    elif "cystatin_c" in colmap:
         has_cys_values = any(
             str(r.get(colmap["cystatin_c"]) or "").strip() != ""
             for r in rows)
@@ -269,6 +329,17 @@ def cmd_convert(args):
         where = f"row {i}: "
         row = {canon: raw.get(orig) for canon, orig in colmap.items()}
         age = _num(row, "age", where)
+        if paediatric:
+            core.validate_age_paediatric(age, where)
+            scr_raw = _num(row, "creatinine", where)
+            core.validate_positive(scr_raw, "creatinine", where)
+            scr_mgdl = core.scr_to_mgdl(scr_raw, scr_unit)
+            height = _num(row, "height_cm", where)
+            out = compute_row_schwartz(scr_mgdl, height)
+            merged = dict(raw)
+            merged.update(out)
+            computed.append(merged)
+            continue
         core.validate_age(age, where)
         sex = core.parse_sex(row.get("sex"), where)
         scr_raw = _num(row, "creatinine", where)
@@ -290,7 +361,12 @@ def cmd_convert(args):
         merged.update(out)
         computed.append(merged)
 
-    fields = _output_fieldnames(raw_fields, computed, has_cys_values)
+    if paediatric:
+        fields = list(raw_fields) + ["scr_used_mg_dl",
+                                     "egfr_schwartz_ml_min_1.73m2",
+                                     "egfr_schwartz_equation"]
+    else:
+        fields = _output_fieldnames(raw_fields, computed, has_cys_values)
     # Rows without cystatin C still need the (empty) cr-cys columns.
     for merged in computed:
         for field in fields:
@@ -311,6 +387,11 @@ def cmd_convert(args):
     print(f"computed {len(computed)} rows from {args.file}")
     print(f"  creatinine unit declared: {scr_unit} "
           f"(converted values are in scr_used_mg_dl)")
+    if paediatric:
+        print(f"  eGFR (bedside Schwartz): Schwartz et al. 2009 (CKiD), "
+              f"all {len(computed)} rows")
+        print(f"  output     : {out_path}")
+        return 0
     print(f"  eGFRcr     : CKD-EPI 2021 (NIDDK / Inker et al. 2021), "
           f"all {len(computed)} rows")
     if has_cys_values:
@@ -331,11 +412,35 @@ def cmd_single(args):
         print(REFUSAL_SCR_UNIT, file=sys.stderr)
         return 2
     scr_unit = core.normalise_scr_unit(args.scr_unit)
+    if not _check_option_combinations(args):
+        return 2
     if args.scys is not None and args.scys_unit is None:
         print(REFUSAL_SCYS_UNIT, file=sys.stderr)
         return 2
     scys_unit = core.normalise_scys_unit(args.scys_unit)
-    if not _check_option_combinations(args):
+    if args.paediatric_schwartz:
+        core.validate_age_paediatric(args.age)
+        core.validate_positive(args.scr, "creatinine")
+        scr_mgdl = core.scr_to_mgdl(args.scr, scr_unit)
+        if args.height_cm is None:
+            print("error: --paediatric-schwartz needs --height-cm. "
+                  "The bedside Schwartz equation is 0.413 x height (cm) "
+                  "/ creatinine, so there is no result without a "
+                  "height.", file=sys.stderr)
+            return 2
+        out = compute_row_schwartz(scr_mgdl, args.height_cm)
+        print(f"age {args.age:g}, height {args.height_cm:g} cm, "
+              f"creatinine {args.scr:g} {scr_unit} "
+              f"(= {scr_mgdl:.4f} mg/dL)")
+        print(f"  eGFR (bedside Schwartz, Schwartz et al. 2009): "
+              f"{out['egfr_schwartz_ml_min_1.73m2']} mL/min/1.73 m2")
+        return 0
+    if args.sex is None:
+        print("error: --sex is required for the adult CKD-EPI 2021 "
+              "equations, and egfr-batch refuses to guess it. State "
+              "it explicitly: --sex F or --sex M. (The paediatric "
+              "--paediatric-schwartz mode does not need it.)",
+              file=sys.stderr)
         return 2
     core.validate_age(args.age)
     sex = core.parse_sex(args.sex)

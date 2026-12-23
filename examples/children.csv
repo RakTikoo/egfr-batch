@@ -1,0 +1,5 @@
+id,age,sex,creatinine,height_cm
+C01,8,F,0.6,128
+C02,12,M,1.0,140
+C03,10,F,0.6,120
+C04,9,M,1.1,120

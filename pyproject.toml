@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "egfr-batch"
-version = "0.1.0"
-description = "Batch-compute CKD-EPI 2021 eGFR (creatinine and creatinine-cystatin C) from a CSV -- with explicitly declared units, or not at all."
+version = "0.2.0"
+description = "Batch-compute CKD-EPI 2021 eGFR (creatinine and creatinine-cystatin C) from a CSV, plus a separate paediatric mode using the bedside Schwartz equation -- with explicitly declared units, or not at all."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
     { name = "RakTikoo" },
 ]
-keywords = ["egfr", "ckd-epi", "creatinine", "cystatin-c", "nephrology", "csv"]
+keywords = ["egfr", "ckd-epi", "schwartz", "creatinine", "cystatin-c", "nephrology", "csv"]
 classifiers = [
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: MIT License",

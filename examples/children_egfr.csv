@@ -1,0 +1,5 @@
+id,age,sex,creatinine,height_cm,scr_used_mg_dl,egfr_schwartz_ml_min_1.73m2,egfr_schwartz_equation
+C01,8,F,0.6,128,0.6000,88.1,Bedside Schwartz eGFR (Schwartz et al. J Am Soc Nephrol 2009; CKiD)
+C02,12,M,1.0,140,1.0000,57.8,Bedside Schwartz eGFR (Schwartz et al. J Am Soc Nephrol 2009; CKiD)
+C03,10,F,0.6,120,0.6000,82.6,Bedside Schwartz eGFR (Schwartz et al. J Am Soc Nephrol 2009; CKiD)
+C04,9,M,1.1,120,1.1000,45.1,Bedside Schwartz eGFR (Schwartz et al. J Am Soc Nephrol 2009; CKiD)
