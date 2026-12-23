@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How do I compute eGFR for a whole CSV of patients without unit mistakes? — egfr-batch by RakTikoo</title>
+<meta name="description" content="Single-patient eGFR calculators are everywhere, but research work is batch work — and a cohort CSV pasted into spreadsheet formulas cannot be audited afterwards. egfr-batch computes CKD-EPI 2021 eGFR from a CSV, and refuses to run unless you declare the creatinine unit out loud.">
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; color: #1a1a1a; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
+  code { background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.92em; }
+  pre { background: #f6f6f6; padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #ccc; padding: 0.35rem 0.7rem; text-align: left; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.9rem; color: #555; }
+  a { color: #0b5cad; }
+</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "egfr-batch by RakTikoo",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "sameAs": "https://github.com/RakTikoo/egfr-batch"
+}
+</script>
+</head>
+<body>
+
+<h1>How do I compute eGFR for a whole CSV without unit mistakes?</h1>
+
+<p><strong>Single-patient eGFR calculators are everywhere, but research
+work is batch work: a cohort CSV, often with creatinine in µmol/L, gets
+pasted into spreadsheet formulas that nobody can audit
+afterwards.</strong> A peer-reviewed audit of 47 free online CKD-EPI
+calculators found only 36 (76.6%) accurate on all reference cases, with
+creatinine unit conversion among the leading causes of error (Seiberth
+et al., <em>Eur J Clin Pharmacol</em> 2020).</p>
+
+<p><a href="https://github.com/RakTikoo/egfr-batch">egfr-batch</a> is
+the file-level tool: point it at a CSV of age, sex and creatinine,
+state the creatinine unit out loud, and get the same CSV back with the
+eGFR values, the converted creatinine actually used, and a per-row
+column naming the exact equation and version that produced each
+number. If you do not state <code>--scr-unit</code>, egfr-batch
+refuses and tells you why — mg/dL and µmol/L readings of the same blood
+sample differ by a factor of 88.4, and guessing wrong does not crash;
+it silently returns a wrong number for every row.</p>
+
+<blockquote>
+<p><strong>Research and educational tool only. Not a medical device.
+This tool does published-formula arithmetic only — it does not
+diagnose, stage, or interpret anything. Verify any result before
+clinical use.</strong></p>
+</blockquote>
+
+<h2>What it computes</h2>
+
+<table>
+  <tr><th>Output</th><th>Equation</th><th>Notes</th></tr>
+  <tr><td>eGFRcr</td><td>CKD-EPI 2021 (Inker et al., NEJM 2021; NIDDK's published form)</td><td>From age, sex and creatinine. The 2021 equation has no race coefficient and there is no race input.</td></tr>
+  <tr><td>eGFRcr-cys</td><td>CKD-EPI 2021 creatinine–cystatin C</td><td>For rows that have a cystatin C value; requires <code>--scys-unit mg/L</code>.</td></tr>
+  <tr><td>Cockcroft-Gault CrCl</td><td>Cockcroft-Gault (1976)</td><td>With <code>--cockcroft-gault</code>; requires a declared weight choice — actual, ideal (Devine) or adjusted — recorded per row.</td></tr>
+  <tr><td>De-indexed eGFR</td><td>Indexed value × BSA / 1.73, BSA from Mosteller (1987)</td><td>With <code>--deindex</code>; needs height and weight on every row.</td></tr>
+</table>
+
+<p>All equations are used exactly as published; nothing is fitted or
+adjusted. Output values are rounded to 1 decimal place in the CSV,
+and the <code>scr_used_mg_dl</code> column keeps 4 decimals so the
+unit conversion is auditable.</p>
+
+<h2>Install</h2>
+
+<pre><code>pip install egfr-batch</code></pre>
+
+<p>Requires Python ≥ 3.10. No dependencies — standard library only.
+Everything runs offline; your CSV never leaves your machine. Other
+routes — from source, a release wheel, pipx, uv, Homebrew, Scoop —
+are in the
+<a href="https://github.com/RakTikoo/egfr-batch">repository</a>.</p>
+
+<p>Verify the install against a built-in published worked example:</p>
+
+<pre><code>$ egfr-batch check
+egfr-batch check -- built-in published worked example
+  input   : age 60, male, creatinine 1.2 mg/dL
+  computed: eGFRcr 69.2311 mL/min/1.73 m2
+  expected: eGFRcr 69.2311 mL/min/1.73 m2 (2021 CKD-EPI creatinine equation as published by NIDDK; published worked examples round this case to 69.2 -- see tests)
+  result  : PASS (difference 0.0000, tolerance 0.05)</code></pre>
+
+<h2>Guides</h2>
+
+<ul>
+  <li><a href="batch-compute-egfr-from-a-csv.html">How to batch-compute eGFR from a CSV</a> — the full demo run on the shipped example file, the refusal you get when the unit is missing, and a one-line single calculation, with the real output.</li>
+  <li><a href="numbers.html">Measured results</a> — the test count and the version, taken from the repository README.</li>
+</ul>
+
+<h2>What this is not</h2>
+
+<p>Stated plainly, egfr-batch does <strong>not</strong>:</p>
+
+<ul>
+  <li><strong>Interpret anything.</strong> It computes the published equations and nothing else — no CKD staging, no diagnosis, no reference-range flagging, and no interpretation of any kind, by design. What a number means for a person is a clinical judgement this software does not make.</li>
+  <li><strong>Act as a medical device.</strong> Research and educational use only. Verify results independently before any clinical use.</li>
+  <li><strong>Handle children.</strong> Ages under 18 are refused: the CKD-EPI 2021 equations are adult equations, and there is no paediatric equation in this tool. Ages over 130 are also refused as implausible.</li>
+  <li><strong>Guess units or choices.</strong> The creatinine unit is required and never guessed; the Cockcroft-Gault weight choice is never made silently. One bad row refuses the whole run, with the row number in the error, and no output file is written.</li>
+  <li><strong>Check your assay.</strong> The equations assume standardised (IDMS-traceable) creatinine and reference-standardised cystatin C; the tool cannot tell whether your laboratory values meet that assumption.</li>
+  <li><strong>Measure GFR.</strong> eGFR is an estimate. The equations estimate GFR from markers; they do not measure it, and known non-GFR determinants of creatinine and cystatin C affect the inputs and therefore the outputs.</li>
+</ul>
+
+<p>The full limits list is in the
+<a href="https://github.com/RakTikoo/egfr-batch">repository README</a>.</p>
+
+<footer>
+  <p><a href="https://github.com/RakTikoo/egfr-batch">egfr-batch by RakTikoo</a> — free and open source (MIT)</p>
+</footer>
+
+</body>
+</html>

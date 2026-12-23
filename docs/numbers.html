@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Measured results — egfr-batch by RakTikoo</title>
+<meta name="description" content="egfr-batch's own numbers, taken from the repository README on 2026-12-22: 49 tests covering the published-equation oracle cases, the ÷88.4 unit conversion, and every refusal rule; version 0.1.0.">
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; color: #1a1a1a; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
+  code { background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.92em; }
+  pre { background: #f6f6f6; padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #ccc; padding: 0.35rem 0.7rem; text-align: left; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.9rem; color: #555; }
+  a { color: #0b5cad; }
+</style>
+</head>
+<body>
+
+<h1>Measured results</h1>
+
+<p>These are egfr-batch's own numbers, taken from the
+<a href="https://github.com/RakTikoo/egfr-batch">repository</a>
+README on 2026-12-22 (egfr-batch 0.1.0). The README states few
+numbers, so this page is short rather than padded.</p>
+
+<h2>The test suite</h2>
+
+<table>
+  <tr><th>Measure</th><th>Count</th></tr>
+  <tr><td>Tests (stdlib <code>unittest</code>, no dependencies)</td><td>49</td></tr>
+  <tr><td>Version the README's release links point to</td><td>0.1.0</td></tr>
+</table>
+
+<pre><code>$ python3 run_tests.py</code></pre>
+
+<p>Per the README, the 49 tests cover: eGFRcr oracle cases computed
+by hand from the NIDDK-published equation and cross-checked against
+independently published worked examples (M/60/Scr 1.2 → 69.2,
+M/65/Scr 1.2 → 67.1, and seven more published roundings);
+eGFRcr-cys oracle cases including both-breakpoint boundary cases
+that reduce to a closed form; boundary cases at Scr = κ for both
+sexes; the ÷88.4 unit conversion; the female factors;
+Cockcroft-Gault, Devine IBW, adjusted weight, Mosteller BSA and
+de-indexing against hand-computed values; and every refusal rule
+(missing unit, cystatin C without a declared unit, age under 18,
+missing/non-numeric/non-positive values, Cockcroft-Gault without a
+declared weight choice) — all of which must fail with clean one-line
+errors, never tracebacks, and never write a partial output file.</p>
+
+<p>The built-in self-check pins one published case: age 60, male,
+creatinine 1.2 mg/dL computes eGFRcr 69.2311 mL/min/1.73 m2, matching
+the expected 69.2311 with difference 0.0000 at tolerance 0.05.</p>
+
+<h2>What is not measured</h2>
+
+<ul>
+  <li><strong>No clinical accuracy claim is made.</strong> The tests pin the arithmetic against the published equations and published worked examples; they say nothing about any individual person, and the tool produces no diagnosis, staging or interpretation.</li>
+  <li><strong>No comparison against other calculators is reported here.</strong> The README cites a published audit of 47 free online CKD-EPI calculators (36, or 76.6%, accurate on all reference cases; Seiberth et al., <em>Eur J Clin Pharmacol</em> 2020) as motivation — that is the audit's number about other tools, not a measurement of this one.</li>
+  <li>The test cases are the project's own, built from the published equations. They pin the behaviour the equations describe; they are not independent clinical evidence.</li>
+</ul>
+
+<footer>
+  <p><a href="https://github.com/RakTikoo/egfr-batch">egfr-batch by RakTikoo</a> — free and open source (MIT)</p>
+</footer>
+
+</body>
+</html>
