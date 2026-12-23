@@ -21,8 +21,10 @@ no interpretation.
 ## Install
 
 ```bash
-pip install git+https://github.com/RakTikoo/egfr-batch
+pip install egfr-batch
 ```
+
+From source: `pip install git+https://github.com/RakTikoo/egfr-batch`
 
 This provides the `egfr-batch` command. Verify an install with
 `egfr-batch check` (recomputes a published worked example; prints PASS).

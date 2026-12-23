@@ -26,7 +26,7 @@ why. That refusal is the product: mg/dL and µmol/L readings of the same
 blood sample differ by a factor of 88.4, and guessing wrong does not
 crash — it silently returns a wrong number for every row.
 
-**Quick install:** `pip install git+https://github.com/RakTikoo/egfr-batch`
+**Quick install:** `pip install egfr-batch`
 (Python 3.10+, no dependencies, runs offline). Details under
 [Install](#install).
 
@@ -97,8 +97,10 @@ age 60, sex F, creatinine 106 umol/L (= 1.1991 mg/dL)
 ## Install
 
 ```console
-$ pip install git+https://github.com/RakTikoo/egfr-batch
+$ pip install egfr-batch
 ```
+
+From source: `pip install git+https://github.com/RakTikoo/egfr-batch`
 
 Requires Python ≥ 3.10. **No dependencies** — standard library only.
 Everything runs offline; your CSV never leaves your machine.
