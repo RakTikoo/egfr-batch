@@ -39,6 +39,7 @@ egfr-batch convert patients.csv --scr-unit mg/dL --scys-unit mg/L --cockcroft-ga
 egfr-batch single --age 60 --sex F --scr 106 --scr-unit umol/L --scys 1.2 --scys-unit mg/L
 egfr-batch convert children.csv --scr-unit mg/dL --paediatric-schwartz --out children_egfr.csv
 egfr-batch single --age 8 --scr 0.6 --scr-unit mg/dL --height-cm 128 --paediatric-schwartz
+egfr-batch convert patients_semicolon.csv --scr-unit mg/dL --delimiter ";" --out patients_egfr.csv
 ```
 
 - Input columns are `age`, `sex` (`F`/`M`), `creatinine`, plus optional
@@ -50,6 +51,9 @@ egfr-batch single --age 8 --scr 0.6 --scr-unit mg/dL --height-cm 128 --paediatri
   `ideal` or `adjusted`; the weight used is recorded per row.
 - `--deindex` adds eGFR in mL/min using Mosteller BSA; it needs
   `height_cm` and `weight_kg` on every row.
+- `--delimiter` names the input field separator as one character (a
+  comma by default); it is declared, never sniffed. Semicolon files
+  need `--delimiter ";"`, and longer values are refused with exit 2.
 - `--paediatric-schwartz` switches to the bedside Schwartz equation:
   under-18 rows only, `height_cm` required on every row, `sex` not
   used (the equation has no sex term), result column

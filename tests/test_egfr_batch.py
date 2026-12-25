@@ -461,6 +461,81 @@ class CliConvertTests(unittest.TestCase):
             self.assertNotIn("Traceback", proc.stderr)
 
 
+class CliDelimiterTests(unittest.TestCase):
+    """--delimiter: one character, declared and never sniffed."""
+
+    DEMO_FLAGS = ("--scr-unit", "mg/dL", "--scys-unit", "mg/L",
+                  "--cockcroft-gault", "--cg-weight", "actual",
+                  "--deindex")
+
+    def test_comma_demo_output_is_unchanged(self):
+        # Without --delimiter the demo must produce the stored file
+        # byte for byte, so the default path is provably untouched.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.csv"
+            proc = run_cli("convert", str(ROOT / "examples" /
+                                          "patients.csv"),
+                           "--out", str(out), *self.DEMO_FLAGS)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(
+                out.read_bytes(),
+                (ROOT / "examples" / "patients_egfr.csv").read_bytes())
+            self.assertNotIn("input delimiter", proc.stdout)
+
+    def test_semicolon_example_matches_comma_demo(self):
+        # The semicolon copy of the demo carries the same values in
+        # the same order, so with --delimiter ";" the output must be
+        # the comma demo's output, value for value -- here even byte
+        # for byte, since the delimiter is not echoed into the file.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.csv"
+            proc = run_cli("convert", str(ROOT / "examples" /
+                                          "patients_semicolon.csv"),
+                           "--out", str(out), "--delimiter", ";",
+                           *self.DEMO_FLAGS)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(
+                out.read_bytes(),
+                (ROOT / "examples" / "patients_egfr.csv").read_bytes())
+            self.assertIn("input delimiter: ;", proc.stdout)
+
+    def test_semicolon_input_without_flag_reads_one_column(self):
+        # Unchanged default: a semicolon file is not sniffed, the
+        # required columns are simply not found, and the run refuses.
+        with tempfile.TemporaryDirectory() as tmp:
+            src = write_csv(tmp, "age;sex;creatinine\n60;M;1.2\n")
+            out = Path(tmp) / "out.csv"
+            proc = run_cli("convert", str(src), "--out", str(out),
+                           "--scr-unit", "mg/dL")
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("required column 'age' not found", proc.stderr)
+            self.assertFalse(out.exists())
+
+    def test_multi_character_delimiter_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert_demo(tmp, "--delimiter", ";;")
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(len(proc.stderr.strip().splitlines()), 1)
+            self.assertIn("--delimiter", proc.stderr)
+            self.assertIn("exactly one character", proc.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_empty_delimiter_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert_demo(tmp, "--delimiter", "")
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("exactly one character", proc.stderr)
+            self.assertFalse(out.exists())
+
+    def _convert_demo(self, tmp, *extra):
+        src = write_csv(tmp, CSV_BASIC)
+        out = Path(tmp) / "out.csv"
+        proc = run_cli("convert", str(src), "--out", str(out),
+                       "--scr-unit", "mg/dL", *extra)
+        return proc, out
+
+
 class ReviewRegressionTests(unittest.TestCase):
     """Regressions pinned by the independent adversarial review
     (REVIEW.md): silent column loss, library-level sex validation,
