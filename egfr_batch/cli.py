@@ -3,7 +3,7 @@
 Subcommands:
   egfr-batch convert FILE --scr-unit mg/dL|umol/L [--scys-unit mg/L]
                      [--cockcroft-gault --cg-weight actual|ideal|adjusted]
-                     [--deindex] [--out FILE]
+                     [--deindex] [--delimiter CHAR] [--out FILE]
   egfr-batch single --age YEARS --sex F|M --scr VALUE --scr-unit UNIT
                      [--scys VALUE --scys-unit mg/L] [same options]
   egfr-batch check   -- verify against a built-in published worked example
@@ -19,6 +19,9 @@ equation families can never mix in one run.
 most dangerous silent error in this calculation, so the tool refuses.
 The same rule applies to cystatin C: if a cystatin C value is used,
 its unit must be declared too.
+
+The input field separator follows the same rule: --delimiter names it
+as a single character (a comma by default) and it is never sniffed.
 """
 
 from __future__ import annotations
@@ -49,6 +52,11 @@ REFUSAL_CG_WEIGHT = (
     "Actual, ideal and adjusted body weight can give very different "
     "Cockcroft-Gault results for the same person. State it explicitly: "
     "--cg-weight actual, --cg-weight ideal or --cg-weight adjusted.")
+
+REFUSAL_DELIMITER = (
+    "error: --delimiter takes exactly one character, got {value!r}; "
+    "the field separator is never guessed, so state it explicitly "
+    "(for example --delimiter ';' for a semicolon-delimited file).")
 
 # Input column names (aliases map to the canonical name).
 ALIASES = {
@@ -102,6 +110,10 @@ def build_parser():
                            "under-18 rows only, height_cm required")
     conv.add_argument("--out", default=None,
                       help="output CSV (default: <input>_egfr.csv)")
+    conv.add_argument("--delimiter", default=",",
+                      help="single-character field separator used to read "
+                           "the input CSV (default: a comma); declared, "
+                           "never sniffed")
 
     single = sub.add_parser(
         "single", help="compute eGFR for one person")
@@ -263,6 +275,10 @@ def cmd_convert(args):
     if args.scr_unit is None:
         print(REFUSAL_SCR_UNIT, file=sys.stderr)
         return 2
+    if len(args.delimiter) != 1:
+        print(REFUSAL_DELIMITER.format(value=args.delimiter),
+              file=sys.stderr)
+        return 2
     scr_unit = core.normalise_scr_unit(args.scr_unit)
     scys_unit = core.normalise_scys_unit(args.scys_unit)
     if not _check_option_combinations(args):
@@ -275,7 +291,7 @@ def cmd_convert(args):
         raise EgfrError(f"input file is empty: {args.file}")
     try:
         with path.open(newline="", encoding="utf-8-sig") as fh:
-            reader = csv.DictReader(fh)
+            reader = csv.DictReader(fh, delimiter=args.delimiter)
             raw_fields = reader.fieldnames or []
             rows = list(reader)
     except EgfrError:
@@ -387,6 +403,9 @@ def cmd_convert(args):
     print(f"computed {len(computed)} rows from {args.file}")
     print(f"  creatinine unit declared: {scr_unit} "
           f"(converted values are in scr_used_mg_dl)")
+    if args.delimiter != ",":
+        print(f"  input delimiter: {args.delimiter} (declared, never "
+              f"sniffed)")
     if paediatric:
         print(f"  eGFR (bedside Schwartz): Schwartz et al. 2009 (CKiD), "
               f"all {len(computed)} rows")

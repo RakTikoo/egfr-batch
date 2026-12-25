@@ -146,7 +146,7 @@ scoop install egfr-batch
 ```
 egfr-batch convert FILE --scr-unit mg/dL|umol/L [--scys-unit mg/L]
                    [--cockcroft-gault --cg-weight actual|ideal|adjusted]
-                   [--deindex] [--out FILE]
+                   [--deindex] [--delimiter CHAR] [--out FILE]
 egfr-batch convert FILE --scr-unit mg/dL|umol/L --paediatric-schwartz
                    [--out FILE]
 egfr-batch single --age YEARS --sex F|M --scr VALUE --scr-unit UNIT
@@ -200,6 +200,12 @@ Options:
 - `--deindex` — also report eGFR in mL/min (not per 1.73 m²):
   indexed value × BSA / 1.73, with BSA from the Mosteller formula.
   Needs `height_cm` and `weight_kg` on every row.
+- `--delimiter` — the single-character field separator of the input
+  file, a comma by default. Declared, never sniffed: a semicolon file
+  needs `--delimiter ";"` (see `examples/patients_semicolon.csv`, the
+  demo input in semicolon form), and anything longer than one
+  character is refused with exit code 2. The delimiter in use is named
+  in the run summary.
 - `--paediatric-schwartz` — paediatric mode: compute the bedside
   Schwartz equation (below) instead of the adult equations. Under-18
   rows only, `height_cm` required on every row, and the adult options
