@@ -21,7 +21,8 @@ with the eGFR values, the converted creatinine actually used, and a
 per-row column naming the exact equation and version that produced
 each number.
 
-If you do not state `--scr-unit`, `egfr-batch` refuses and tells you
+If you do not state `--scr-unit` (or declare the unit in a `scr_unit`
+column in the CSV), `egfr-batch` refuses and tells you
 why. That refusal is the product: mg/dL and µmol/L readings of the same
 blood sample differ by a factor of 88.4, and guessing wrong does not
 crash — it silently returns a wrong number for every row.
@@ -169,12 +170,23 @@ Input CSV columns:
   equation has no sex term, so the paediatric mode neither requires
   nor uses this column.
 - `creatinine` — serum creatinine, in the unit you declare with
-  `--scr-unit`. Creatinine should be standardised (IDMS-traceable),
-  as the equations assume.
+  `--scr-unit` or a `scr_unit` column. Creatinine should be
+  standardised (IDMS-traceable), as the equations assume.
+- `scr_unit` — optional; declares the creatinine unit (`mg/dL` or
+  `umol/L`) in the CSV itself when `--scr-unit` is not given. Every row
+  must carry the same unit: a file that mixes units is refused with
+  exit code 2, and a `scr_unit` column that disagrees with `--scr-unit`
+  is refused too. When both are present and agree, either declares it.
 - `cystatin_c` — optional; serum cystatin C. If any row has a value,
-  `--scys-unit mg/L` is required (NIDDK publishes cystatin C in mg/L
-  with no conversion). Rows with an empty cell simply get no
-  eGFRcr-cys value. Not used by the paediatric mode.
+  its unit must be declared with `--scys-unit mg/L` or a `scys_unit`
+  column (NIDDK publishes cystatin C in mg/L with no conversion).
+  Rows with an empty cell simply get no eGFRcr-cys value. Not used by
+  the paediatric mode.
+- `scys_unit` — optional; when the file has cystatin C values,
+  declares the cystatin C unit (`mg/L`) for every row when
+  `--scys-unit` is not given, under the same one-unit-per-file and
+  agreement rules as `scr_unit`. Not used when there are no cystatin C
+  values or in the paediatric mode.
 - `height_cm` — **required in `--paediatric-schwartz` mode** (the
   equation is built on height); otherwise optional, used only by
   `--deindex` and by Cockcroft-Gault weight choices that need it.
@@ -185,10 +197,11 @@ Aliases (`scr`, `scys`, `gender`, `height`, `weight`) are accepted.
 
 Options:
 
-- `--scr-unit` — **required, never guessed**: `mg/dL` or `umol/L`
-  (`µmol/L` spelling also accepted). µmol/L values are converted with
-  the NIDDK factor, ÷ 88.4; the converted value used is written to
-  every output row as `scr_used_mg_dl`.
+- `--scr-unit` — **required unless the CSV has a `scr_unit` column,
+  never guessed**: `mg/dL` or `umol/L` (`µmol/L` spelling also
+  accepted). µmol/L values are converted with the NIDDK factor,
+  ÷ 88.4; the converted value used is written to every output row as
+  `scr_used_mg_dl`.
 - `--cockcroft-gault` — also compute Cockcroft-Gault creatinine
   clearance (mL/min, not indexed). Requires `--cg-weight`:
   - `actual` — the row's `weight_kg`;
@@ -266,8 +279,9 @@ The separation is enforced, not just documented:
 - The result column is `egfr_schwartz_ml_min_1.73m2` with its own
   provenance column naming the Schwartz equation, so no row can be
   mistaken for a CKD-EPI result.
-- Creatinine unit rules are unchanged: `--scr-unit` is required and
-  never guessed, and µmol/L is converted with the same ÷ 88.4 factor.
+- Creatinine unit rules are unchanged: the unit must be declared with
+  `--scr-unit` or a `scr_unit` column and is never guessed, and µmol/L
+  is converted with the same ÷ 88.4 factor.
 
 ### Verify your install
 
@@ -351,7 +365,7 @@ precision.
 $ python3 run_tests.py
 ```
 
-66 tests (stdlib `unittest`, no dependencies): eGFRcr oracle cases
+79 tests (stdlib `unittest`, no dependencies): eGFRcr oracle cases
 computed by hand from the NIDDK-published equation and cross-checked
 against independently published worked examples (M/60/Scr 1.2 → 69.2,
 M/65/Scr 1.2 → 67.1, and seven more published roundings); eGFRcr-cys
@@ -367,8 +381,10 @@ de-indexing against hand-computed values; and every refusal rule
 adult mode, age 18 or over in paediatric mode, mixed-age files in
 paediatric mode, missing height in paediatric mode,
 missing/non-numeric/non-positive values, Cockcroft-Gault without a
-declared weight choice) — all of which must fail with clean one-line
-errors, never tracebacks, and never write a partial output file.
+declared weight choice, and unit columns that are mixed, empty,
+unknown, or disagree with the flag) — all of which must fail with clean
+one-line errors, never tracebacks, and never write a partial output
+file.
 
 ## Use with an AI agent
 

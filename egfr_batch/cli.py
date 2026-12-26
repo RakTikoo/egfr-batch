@@ -17,8 +17,11 @@ equation families can never mix in one run.
 --scr-unit has NO default on purpose. Creatinine reported in umol/L is
 88.4 times the same value in mg/dL; guessing the unit is the single
 most dangerous silent error in this calculation, so the tool refuses.
-The same rule applies to cystatin C: if a cystatin C value is used,
-its unit must be declared too.
+convert also accepts the unit from a scr_unit column in the CSV (and
+scys_unit for cystatin C): every row must carry the same unit, and a
+column that disagrees with the flag is refused. The same rule applies
+to cystatin C: if a cystatin C value is used, its unit must be
+declared too.
 
 The input field separator follows the same rule: --delimiter names it
 as a single character (a comma by default) and it is never sniffed.
@@ -68,6 +71,7 @@ ALIASES = {
     "cystatin": "cystatin_c",
     "height_cm": "height_cm", "height": "height_cm",
     "weight_kg": "weight_kg", "weight": "weight_kg",
+    "scr_unit": "scr_unit", "scys_unit": "scys_unit",
 }
 REQUIRED_COLUMNS = ("age", "sex", "creatinine")
 
@@ -272,15 +276,13 @@ def _output_fieldnames(input_fields, computed_rows, has_cys):
 
 
 def cmd_convert(args):
-    if args.scr_unit is None:
-        print(REFUSAL_SCR_UNIT, file=sys.stderr)
-        return 2
     if len(args.delimiter) != 1:
         print(REFUSAL_DELIMITER.format(value=args.delimiter),
               file=sys.stderr)
         return 2
     scr_unit = core.normalise_scr_unit(args.scr_unit)
     scys_unit = core.normalise_scys_unit(args.scys_unit)
+    flag_scys_unit = scys_unit
     if not _check_option_combinations(args):
         return 2
 
@@ -320,6 +322,23 @@ def cmd_convert(args):
                 f"required column '{required}' not found in {args.file}. "
                 f"Available columns: {', '.join(raw_fields)}")
 
+    # The creatinine unit is declared by --scr-unit, by a scr_unit
+    # column in the CSV, or by both agreeing; it is never guessed.
+    if "scr_unit" in colmap:
+        col_scr_unit = core.unit_from_column(
+            ((i, raw.get(colmap["scr_unit"]))
+             for i, raw in enumerate(rows, start=1)),
+            core.normalise_scr_unit, "creatinine")
+        if scr_unit is not None and scr_unit != col_scr_unit:
+            raise EgfrError(
+                f"--scr-unit {scr_unit} disagrees with the scr_unit "
+                f"column ({col_scr_unit}). They must state the same "
+                "unit; drop one or make them agree.")
+        scr_unit = col_scr_unit
+    if scr_unit is None:
+        print(REFUSAL_SCR_UNIT, file=sys.stderr)
+        return 2
+
     has_cys_values = False
     if paediatric:
         # The bedside Schwartz equation uses height and creatinine
@@ -330,10 +349,21 @@ def cmd_convert(args):
         has_cys_values = any(
             str(r.get(colmap["cystatin_c"]) or "").strip() != ""
             for r in rows)
+    if has_cys_values and "scys_unit" in colmap:
+        col_scys_unit = core.unit_from_column(
+            ((i, raw.get(colmap["scys_unit"]))
+             for i, raw in enumerate(rows, start=1)),
+            core.normalise_scys_unit, "cystatin C")
+        if scys_unit is not None and scys_unit != col_scys_unit:
+            raise EgfrError(
+                f"--scys-unit {scys_unit} disagrees with the scys_unit "
+                f"column ({col_scys_unit}). They must state the same "
+                "unit; drop one or make them agree.")
+        scys_unit = col_scys_unit
     if has_cys_values and scys_unit is None:
         print(REFUSAL_SCYS_UNIT, file=sys.stderr)
         return 2
-    if scys_unit is not None and not has_cys_values:
+    if flag_scys_unit is not None and not has_cys_values:
         print("note: --scys-unit was given but the file has no cystatin "
               "C values; eGFRcr-cys will not be computed.",
               file=sys.stderr)

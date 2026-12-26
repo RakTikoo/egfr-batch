@@ -122,6 +122,35 @@ def normalise_scys_unit(text):
         "--scys-unit mg/L.")
 
 
+def unit_from_column(values, normalise, kind):
+    """Resolve one declared unit from a CSV unit column.
+
+    values yields (row_number, raw_cell) for every data row. Every row
+    must carry the same understood unit; an empty cell, an unknown
+    unit or a mix of units refuses the whole run.
+    """
+    resolved = None
+    first_row = None
+    for row_no, raw in values:
+        text = "" if raw is None else str(raw).strip()
+        if not text:
+            raise EgfrError(
+                f"row {row_no}: the {kind} unit column is empty. Every "
+                "row must carry the same unit.")
+        try:
+            unit = normalise(text)
+        except EgfrError as exc:
+            raise EgfrError(f"row {row_no}: {exc}")
+        if resolved is None:
+            resolved, first_row = unit, row_no
+        elif unit != resolved:
+            raise EgfrError(
+                f"row {row_no}: {kind} unit '{text}' disagrees with "
+                f"{resolved} declared on row {first_row}. Every row must "
+                "carry the same unit; a file that mixes units is refused.")
+    return resolved
+
+
 def parse_sex(value, where=""):
     """Parse a sex value to 'F' or 'M'. The equations define only these."""
     t = str(value).strip().lower() if value is not None else ""
