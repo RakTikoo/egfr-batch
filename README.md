@@ -146,7 +146,9 @@ scoop install egfr-batch
 ```
 egfr-batch convert FILE --scr-unit mg/dL|umol/L [--scys-unit mg/L]
                    [--cockcroft-gault --cg-weight actual|ideal|adjusted]
-                   [--deindex] [--delimiter CHAR] [--out FILE]
+                   [--deindex] [--delimiter CHAR]
+                   [--height-unit cm|in] [--weight-unit kg|lb]
+                   [--out FILE]
 egfr-batch convert FILE --scr-unit mg/dL|umol/L --paediatric-schwartz
                    [--out FILE]
 egfr-batch single --age YEARS --sex F|M --scr VALUE --scr-unit UNIT
@@ -177,9 +179,11 @@ Input CSV columns:
   eGFRcr-cys value. Not used by the paediatric mode.
 - `height_cm` — **required in `--paediatric-schwartz` mode** (the
   equation is built on height); otherwise optional, used only by
-  `--deindex` and by Cockcroft-Gault weight choices that need it.
+  `--deindex` and by Cockcroft-Gault weight choices that need it. In
+  centimetres unless you declare `--height-unit in`.
 - `weight_kg` — optional; used only by `--deindex` and by
-  Cockcroft-Gault weight choices that need it.
+  Cockcroft-Gault weight choices that need it. In kilograms unless you
+  declare `--weight-unit lb`.
 
 Aliases (`scr`, `scys`, `gender`, `height`, `weight`) are accepted.
 
@@ -206,6 +210,16 @@ Options:
   demo input in semicolon form), and anything longer than one
   character is refused with exit code 2. The delimiter in use is named
   in the run summary.
+- `--height-unit` — unit of the `height_cm` column: `cm` (default) or
+  `in`. Inches are converted to centimetres with the exact factor
+  (1 in = 2.54 cm) before any formula uses the height; the declared
+  unit is named in the run summary. Anything else is refused with exit
+  code 2.
+- `--weight-unit` — unit of the `weight_kg` column: `kg` (default) or
+  `lb`. Pounds are converted to kilograms with the exact factor
+  (1 lb = 0.45359237 kg) before any formula uses the weight; the
+  declared unit is named in the run summary. Anything else is refused
+  with exit code 2.
 - `--paediatric-schwartz` — paediatric mode: compute the bedside
   Schwartz equation (below) instead of the adult equations. Under-18
   rows only, `height_cm` required on every row, and the adult options
