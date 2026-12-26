@@ -50,7 +50,8 @@ egfr-batch convert patients_semicolon.csv --scr-unit mg/dL --delimiter ";" --out
   refused with exit 2. µmol/L values are converted with the NIDDK factor (÷ 88.4); the value used is written to every row as `scr_used_mg_dl`.
 - If any row has cystatin C, its unit must be declared with
   `--scys-unit mg/L` or a `scys_unit` column (same one-unit-per-file
-  and agreement rules).
+  and agreement rules; only checked when cystatin C values are present
+  and not used by the paediatric mode).
 - `--cockcroft-gault` requires an explicit `--cg-weight` of `actual`,
   `ideal` or `adjusted`; the weight used is recorded per row.
 - `--deindex` adds eGFR in mL/min using Mosteller BSA; it needs
@@ -76,9 +77,10 @@ equation and version.
 
 Exit code `2` means the tool refused and **no output file was written**:
 a missing creatinine unit (neither `--scr-unit` nor a `scr_unit`
-column), a `scr_unit` or `scys_unit` column with a mixed, empty,
-unknown or flag-disagreeing unit, cystatin C without `--scys-unit` or
-a `scys_unit` column, an age under
+column), a `scr_unit` column with a mixed, empty, unknown or
+flag-disagreeing unit, a `scys_unit` column with an empty, unknown or
+flag-disagreeing unit when cystatin C values are present, cystatin C
+without `--scys-unit` or a `scys_unit` column, an age under
 18 or over 130 in adult mode, an age of 18 or over (or a mixed-age
 file) in `--paediatric-schwartz` mode, a missing height in paediatric
 mode, a missing, non-numeric or non-positive value, or

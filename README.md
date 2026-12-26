@@ -182,9 +182,11 @@ Input CSV columns:
   column (NIDDK publishes cystatin C in mg/L with no conversion).
   Rows with an empty cell simply get no eGFRcr-cys value. Not used by
   the paediatric mode.
-- `scys_unit` — optional; declares the cystatin C unit (`mg/L`) for
-  every row when `--scys-unit` is not given, under the same
-  one-unit-per-file and agreement rules as `scr_unit`.
+- `scys_unit` — optional; when the file has cystatin C values,
+  declares the cystatin C unit (`mg/L`) for every row when
+  `--scys-unit` is not given, under the same one-unit-per-file and
+  agreement rules as `scr_unit`. Not used when there are no cystatin C
+  values or in the paediatric mode.
 - `height_cm` — **required in `--paediatric-schwartz` mode** (the
   equation is built on height); otherwise optional, used only by
   `--deindex` and by Cockcroft-Gault weight choices that need it.
