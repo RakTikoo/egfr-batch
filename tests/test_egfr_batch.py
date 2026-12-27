@@ -779,5 +779,173 @@ class CliSingleAndCheckTests(unittest.TestCase):
         self.assertIn("PASS", proc.stdout)
 
 
+class HeightWeightUnitTests(unittest.TestCase):
+    """--height-unit cm|in and --weight-unit kg|lb: declared, exact factors.
+
+    Hand oracles: 70 in x 2.54 = 177.8 cm exactly; 100 lb x 0.45359237 =
+    45.359237 kg exactly. The same person must compute the same BSA,
+    de-indexed eGFR and Cockcroft-Gault values either way.
+    """
+
+    DEMO_FLAGS = ("--scr-unit", "mg/dL", "--scys-unit", "mg/L",
+                  "--cockcroft-gault", "--cg-weight", "actual",
+                  "--deindex")
+    COMPUTED = ("bsa_m2_mosteller", "egfr_cr_deindexed_ml_min",
+                "cockcroft_gault_crcl_ml_min", "cockcroft_gault_weight")
+
+    def test_core_exact_factors(self):
+        self.assertAlmostEqual(core.height_to_cm(70.0, "in"), 177.8,
+                               places=9)
+        self.assertEqual(core.height_to_cm(177.8, "cm"), 177.8)
+        self.assertAlmostEqual(core.weight_to_kg(100.0, "lb"), 45.359237,
+                               places=9)
+        self.assertEqual(core.weight_to_kg(45.359237, "kg"), 45.359237)
+        self.assertIsNone(core.height_to_cm(None, "in"))
+        self.assertIsNone(core.weight_to_kg(None, "lb"))
+
+    def test_core_unit_spellings_and_refusals(self):
+        self.assertEqual(core.normalise_height_unit(" IN "), "in")
+        self.assertEqual(core.normalise_height_unit("cm"), "cm")
+        self.assertEqual(core.normalise_weight_unit("LB"), "lb")
+        self.assertEqual(core.normalise_weight_unit("kg"), "kg")
+        for bad in ("mm", "m", "inch", ""):
+            with self.assertRaises(EgfrError):
+                core.normalise_height_unit(bad)
+        for bad in ("stone", "g", "lbs", ""):
+            with self.assertRaises(EgfrError):
+                core.normalise_weight_unit(bad)
+
+    def test_declared_units_match_hand_converted_row(self):
+        # 60 M, Scr 1.2 mg/dL, 70 in (177.8 cm), 100 lb (45.359237 kg).
+        raw = ("age,sex,creatinine,height_cm,weight_kg\n"
+               "60,M,1.2,70,100\n")
+        hand = ("age,sex,creatinine,height_cm,weight_kg\n"
+                "60,M,1.2,177.8,45.359237\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            src_raw = write_csv(tmp, raw, "raw.csv")
+            out_raw = Path(tmp) / "raw_out.csv"
+            proc = run_cli("convert", str(src_raw), "--out", str(out_raw),
+                           "--height-unit", "in", "--weight-unit", "lb",
+                           *self.DEMO_FLAGS)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("height unit declared: in", proc.stdout)
+            self.assertIn("weight unit declared: lb", proc.stdout)
+            src_hand = write_csv(tmp, hand, "hand.csv")
+            out_hand = Path(tmp) / "hand_out.csv"
+            proc2 = run_cli("convert", str(src_hand), "--out",
+                            str(out_hand), *self.DEMO_FLAGS)
+            self.assertEqual(proc2.returncode, 0, proc2.stderr)
+            self.assertNotIn("height unit declared", proc2.stdout)
+            self.assertNotIn("weight unit declared", proc2.stdout)
+            with out_raw.open() as fh:
+                got = list(csv.DictReader(fh))[0]
+            with out_hand.open() as fh:
+                want = list(csv.DictReader(fh))[0]
+            for col in self.COMPUTED:
+                self.assertEqual(got[col], want[col], col)
+            # Input columns are echoed as entered; the conversions live
+            # in the computed columns, the way creatinine already does.
+            self.assertEqual(got["height_cm"], "70")
+            self.assertEqual(got["weight_kg"], "100")
+            self.assertNotEqual(got["height_cm"], want["height_cm"])
+
+    def test_defaults_leave_demo_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.csv"
+            proc = run_cli("convert", str(ROOT / "examples" /
+                                          "patients.csv"),
+                           "--out", str(out), *self.DEMO_FLAGS)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(
+                out.read_bytes(),
+                (ROOT / "examples" / "patients_egfr.csv").read_bytes())
+            self.assertNotIn("height unit declared", proc.stdout)
+            self.assertNotIn("weight unit declared", proc.stdout)
+
+    def test_unknown_height_unit_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, "--height-unit", "mm")
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(len(proc.stderr.strip().splitlines()), 1)
+            self.assertIn("--height-unit", proc.stderr)
+            self.assertIn("not understood", proc.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_unknown_weight_unit_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, "--weight-unit", "stone")
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(len(proc.stderr.strip().splitlines()), 1)
+            self.assertIn("--weight-unit", proc.stderr)
+            self.assertIn("not understood", proc.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_paediatric_height_in_inches(self):
+        # Age 8, height 50 in = 127 cm exactly.
+        inch = ("id,age,sex,creatinine,height_cm\n"
+                "c1,8,M,0.6,50\n")
+        cm = ("id,age,sex,creatinine,height_cm\n"
+              "c1,8,M,0.6,127\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            src_in = write_csv(tmp, inch, "inch.csv")
+            out_in = Path(tmp) / "inch_out.csv"
+            proc = run_cli("convert", str(src_in), "--out", str(out_in),
+                           "--scr-unit", "mg/dL", "--paediatric-schwartz",
+                           "--height-unit", "in")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("height unit declared: in", proc.stdout)
+            src_cm = write_csv(tmp, cm, "cm.csv")
+            out_cm = Path(tmp) / "cm_out.csv"
+            proc2 = run_cli("convert", str(src_cm), "--out", str(out_cm),
+                            "--scr-unit", "mg/dL", "--paediatric-schwartz")
+            self.assertEqual(proc2.returncode, 0, proc2.stderr)
+            with out_in.open() as fh:
+                got = list(csv.DictReader(fh))[0]
+            with out_cm.open() as fh:
+                want = list(csv.DictReader(fh))[0]
+            self.assertEqual(got["egfr_schwartz_ml_min_1.73m2"],
+                             want["egfr_schwartz_ml_min_1.73m2"])
+            self.assertEqual(got["egfr_schwartz_equation"],
+                             want["egfr_schwartz_equation"])
+
+    def test_single_matches_hand_converted_values(self):
+        declared = run_cli(
+            "single", "--age", "60", "--sex", "M", "--scr", "1.2",
+            "--scr-unit", "mg/dL", "--height-cm", "70", "--weight-kg",
+            "100", "--height-unit", "in", "--weight-unit", "lb",
+            "--deindex", "--cockcroft-gault", "--cg-weight", "actual")
+        self.assertEqual(declared.returncode, 0, declared.stderr)
+        self.assertIn("height unit declared: in", declared.stdout)
+        self.assertIn("weight unit declared: lb", declared.stdout)
+        hand = run_cli(
+            "single", "--age", "60", "--sex", "M", "--scr", "1.2",
+            "--scr-unit", "mg/dL", "--height-cm", "177.8", "--weight-kg",
+            "45.359237", "--deindex", "--cockcroft-gault",
+            "--cg-weight", "actual")
+        self.assertEqual(hand.returncode, 0, hand.stderr)
+        strip = lambda s: [ln for ln in s.splitlines()
+                           if "unit declared" not in ln]
+        self.assertEqual(strip(declared.stdout), strip(hand.stdout))
+
+    def test_single_unknown_unit_refused(self):
+        proc = run_cli("single", "--age", "60", "--sex", "M",
+                       "--scr", "1.2", "--scr-unit", "mg/dL",
+                       "--height-cm", "170", "--height-unit", "mm",
+                       "--deindex", "--weight-kg", "70")
+        self.assertEqual(proc.returncode, 2)
+        self.assertEqual(len(proc.stderr.strip().splitlines()), 1)
+        self.assertIn("--height-unit", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def _convert(self, tmp, *extra):
+        src = write_csv(tmp, CSV_BASIC)
+        out = Path(tmp) / "out.csv"
+        proc = run_cli("convert", str(src), "--out", str(out),
+                       "--scr-unit", "mg/dL", *extra)
+        return proc, out
+
+
 if __name__ == "__main__":
     unittest.main()

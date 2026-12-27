@@ -60,8 +60,14 @@ CRCYS_FEMALE_FACTOR = 0.963
 # NIDDK conversion: serum creatinine umol/L to mg/dL, divide by 88.4.
 UMOL_PER_MGDL = 88.4
 
+# Exact international definitions for the opt-in height and weight units.
+CM_PER_INCH = 2.54
+KG_PER_LB = 0.45359237
+
 SCR_UNITS = ("mg/dL", "umol/L")
 SCYS_UNITS = ("mg/L",)
+HEIGHT_UNITS = ("cm", "in")
+WEIGHT_UNITS = ("kg", "lb")
 
 MIN_ADULT_AGE = 18.0
 
@@ -120,6 +126,56 @@ def normalise_scys_unit(text):
         "2021 CKD-EPI creatinine-cystatin C equation with cystatin C in "
         "mg/L and no unit conversion. Convert to mg/L first, then declare "
         "--scys-unit mg/L.")
+
+
+def normalise_height_unit(text):
+    """Return the canonical height unit or raise EgfrError."""
+    if text is None:
+        return None
+    t = str(text).strip().lower()
+    if t == "cm":
+        return "cm"
+    if t == "in":
+        return "in"
+    raise EgfrError(
+        f"height unit '{text}' is not understood. "
+        "Use --height-unit cm or --height-unit in.")
+
+
+def normalise_weight_unit(text):
+    """Return the canonical weight unit or raise EgfrError."""
+    if text is None:
+        return None
+    t = str(text).strip().lower()
+    if t == "kg":
+        return "kg"
+    if t == "lb":
+        return "lb"
+    raise EgfrError(
+        f"weight unit '{text}' is not understood. "
+        "Use --weight-unit kg or --weight-unit lb.")
+
+
+def height_to_cm(value, unit):
+    """Convert a height value to cm using the declared unit."""
+    if value is None:
+        return None
+    if unit == "cm":
+        return value
+    if unit == "in":
+        return value * CM_PER_INCH
+    raise EgfrError(f"height unit '{unit}' was not declared.")
+
+
+def weight_to_kg(value, unit):
+    """Convert a weight value to kg using the declared unit."""
+    if value is None:
+        return None
+    if unit == "kg":
+        return value
+    if unit == "lb":
+        return value * KG_PER_LB
+    raise EgfrError(f"weight unit '{unit}' was not declared.")
 
 
 def parse_sex(value, where=""):

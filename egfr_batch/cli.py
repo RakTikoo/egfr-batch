@@ -3,7 +3,9 @@
 Subcommands:
   egfr-batch convert FILE --scr-unit mg/dL|umol/L [--scys-unit mg/L]
                      [--cockcroft-gault --cg-weight actual|ideal|adjusted]
-                     [--deindex] [--delimiter CHAR] [--out FILE]
+                     [--deindex] [--delimiter CHAR]
+                     [--height-unit cm|in] [--weight-unit kg|lb]
+                     [--out FILE]
   egfr-batch single --age YEARS --sex F|M --scr VALUE --scr-unit UNIT
                      [--scys VALUE --scys-unit mg/L] [same options]
   egfr-batch check   -- verify against a built-in published worked example
@@ -22,6 +24,10 @@ its unit must be declared too.
 
 The input field separator follows the same rule: --delimiter names it
 as a single character (a comma by default) and it is never sniffed.
+
+Height and weight are declared the same way: --height-unit cm|in and
+--weight-unit kg|lb (cm and kg by default) convert to cm/kg with the
+exact factors before any formula uses them.
 """
 
 from __future__ import annotations
@@ -114,6 +120,12 @@ def build_parser():
                       help="single-character field separator used to read "
                            "the input CSV (default: a comma); declared, "
                            "never sniffed")
+    conv.add_argument("--height-unit", default="cm",
+                      help="unit of the height_cm column: cm or in "
+                           "(default: cm)")
+    conv.add_argument("--weight-unit", default="kg",
+                      help="unit of the weight_kg column: kg or lb "
+                           "(default: kg)")
 
     single = sub.add_parser(
         "single", help="compute eGFR for one person")
@@ -134,6 +146,12 @@ def build_parser():
                              "--scys is given)")
     single.add_argument("--height-cm", type=float, default=None)
     single.add_argument("--weight-kg", type=float, default=None)
+    single.add_argument("--height-unit", default="cm",
+                        help="unit of --height-cm: cm or in "
+                             "(default: cm)")
+    single.add_argument("--weight-unit", default="kg",
+                        help="unit of --weight-kg: kg or lb "
+                             "(default: kg)")
     single.add_argument("--cockcroft-gault", action="store_true")
     single.add_argument("--cg-weight", default=None,
                         choices=("actual", "ideal", "adjusted"))
@@ -281,6 +299,8 @@ def cmd_convert(args):
         return 2
     scr_unit = core.normalise_scr_unit(args.scr_unit)
     scys_unit = core.normalise_scys_unit(args.scys_unit)
+    height_unit = core.normalise_height_unit(args.height_unit)
+    weight_unit = core.normalise_weight_unit(args.weight_unit)
     if not _check_option_combinations(args):
         return 2
 
@@ -350,7 +370,8 @@ def cmd_convert(args):
             scr_raw = _num(row, "creatinine", where)
             core.validate_positive(scr_raw, "creatinine", where)
             scr_mgdl = core.scr_to_mgdl(scr_raw, scr_unit)
-            height = _num(row, "height_cm", where)
+            height = core.height_to_cm(
+                _num(row, "height_cm", where), height_unit)
             out = compute_row_schwartz(scr_mgdl, height)
             merged = dict(raw)
             merged.update(out)
@@ -366,9 +387,11 @@ def cmd_convert(args):
             scys = _opt_num(row, "cystatin_c", where)
             if scys is not None:
                 core.validate_positive(scys, "cystatin_c", where)
-        height = _opt_num(row, "height_cm", where) \
+        height = core.height_to_cm(
+            _opt_num(row, "height_cm", where), height_unit) \
             if "height_cm" in colmap else None
-        weight = _opt_num(row, "weight_kg", where) \
+        weight = core.weight_to_kg(
+            _opt_num(row, "weight_kg", where), weight_unit) \
             if "weight_kg" in colmap else None
         out = compute_row(age, sex, scr_mgdl, scys, height, weight,
                           args.cockcroft_gault, args.cg_weight,
@@ -403,6 +426,12 @@ def cmd_convert(args):
     print(f"computed {len(computed)} rows from {args.file}")
     print(f"  creatinine unit declared: {scr_unit} "
           f"(converted values are in scr_used_mg_dl)")
+    if height_unit != "cm":
+        print(f"  height unit declared: {height_unit} "
+              f"(converted values are in cm)")
+    if weight_unit != "kg":
+        print(f"  weight unit declared: {weight_unit} "
+              f"(converted values are in kg)")
     if args.delimiter != ",":
         print(f"  input delimiter: {args.delimiter} (declared, never "
               f"sniffed)")
@@ -431,6 +460,10 @@ def cmd_single(args):
         print(REFUSAL_SCR_UNIT, file=sys.stderr)
         return 2
     scr_unit = core.normalise_scr_unit(args.scr_unit)
+    height_unit = core.normalise_height_unit(args.height_unit)
+    weight_unit = core.normalise_weight_unit(args.weight_unit)
+    height_cm = core.height_to_cm(args.height_cm, height_unit)
+    weight_kg = core.weight_to_kg(args.weight_kg, weight_unit)
     if not _check_option_combinations(args):
         return 2
     if args.scys is not None and args.scys_unit is None:
@@ -447,10 +480,13 @@ def cmd_single(args):
                   "/ creatinine, so there is no result without a "
                   "height.", file=sys.stderr)
             return 2
-        out = compute_row_schwartz(scr_mgdl, args.height_cm)
-        print(f"age {args.age:g}, height {args.height_cm:g} cm, "
+        out = compute_row_schwartz(scr_mgdl, height_cm)
+        print(f"age {args.age:g}, height {height_cm:g} cm, "
               f"creatinine {args.scr:g} {scr_unit} "
               f"(= {scr_mgdl:.4f} mg/dL)")
+        if height_unit != "cm":
+            print(f"  height unit declared: {height_unit} "
+                  f"(converted to cm)")
         print(f"  eGFR (bedside Schwartz, Schwartz et al. 2009): "
               f"{out['egfr_schwartz_ml_min_1.73m2']} mL/min/1.73 m2")
         return 0
@@ -468,10 +504,16 @@ def cmd_single(args):
     if args.scys is not None:
         core.validate_positive(args.scys, "cystatin C")
     out = compute_row(args.age, sex, scr_mgdl, args.scys,
-                      args.height_cm, args.weight_kg,
+                      height_cm, weight_kg,
                       args.cockcroft_gault, args.cg_weight, args.deindex)
     print(f"age {args.age:g}, sex {sex}, creatinine {args.scr:g} "
           f"{scr_unit} (= {scr_mgdl:.4f} mg/dL)")
+    if height_unit != "cm":
+        print(f"  height unit declared: {height_unit} "
+              f"(converted to cm)")
+    if weight_unit != "kg":
+        print(f"  weight unit declared: {weight_unit} "
+              f"(converted to kg)")
     print(f"  eGFRcr (CKD-EPI 2021): "
           f"{out['egfr_cr_ml_min_1.73m2']} mL/min/1.73 m2")
     if "egfr_cr_cys_ml_min_1.73m2" in out:

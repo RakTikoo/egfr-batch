@@ -54,6 +54,11 @@ egfr-batch convert patients_semicolon.csv --scr-unit mg/dL --delimiter ";" --out
 - `--delimiter` names the input field separator as one character (a
   comma by default); it is declared, never sniffed. Semicolon files
   need `--delimiter ";"`, and longer values are refused with exit 2.
+- `--height-unit cm|in` (default `cm`) and `--weight-unit kg|lb`
+  (default `kg`) declare the units of the `height_cm` and `weight_kg`
+  columns. Non-default values are converted before any formula uses
+  them (1 in = 2.54 cm; 1 lb = 0.45359237 kg) and named in the summary;
+  other values are refused with exit 2.
 - `--paediatric-schwartz` switches to the bedside Schwartz equation:
   under-18 rows only, `height_cm` required on every row, `sex` not
   used (the equation has no sex term), result column
