@@ -379,7 +379,7 @@ precision.
 $ python3 run_tests.py
 ```
 
-79 tests (stdlib `unittest`, no dependencies): eGFRcr oracle cases
+88 tests (stdlib `unittest`, no dependencies): eGFRcr oracle cases
 computed by hand from the NIDDK-published equation and cross-checked
 against independently published worked examples (M/60/Scr 1.2 → 69.2,
 M/65/Scr 1.2 → 67.1, and seven more published roundings); eGFRcr-cys
