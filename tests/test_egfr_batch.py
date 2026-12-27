@@ -536,6 +536,125 @@ class CliDelimiterTests(unittest.TestCase):
         return proc, out
 
 
+class CliUnitColumnTests(unittest.TestCase):
+    """scr_unit / scys_unit columns: the CSV declares the unit."""
+
+    def _convert(self, tmp, text, *extra):
+        src = write_csv(tmp, text)
+        out = Path(tmp) / "out.csv"
+        proc = run_cli("convert", str(src), "--out", str(out), *extra)
+        return proc, out
+
+    def test_scr_unit_column_matches_flag(self):
+        text = ("age,sex,creatinine,scr_unit\n"
+                "60,M,106.08,umol/L\n"
+                "50,F,88.4,umol/L\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("creatinine unit declared: umol/L", proc.stdout)
+            column_bytes = out.read_bytes()
+            with out.open() as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertEqual(rows[0]["scr_used_mg_dl"], "1.2000")
+            self.assertEqual(rows[0]["egfr_cr_ml_min_1.73m2"], "69.2")
+            self.assertEqual(rows[1]["scr_used_mg_dl"], "1.0000")
+            self.assertEqual(rows[1]["egfr_cr_ml_min_1.73m2"], "68.6")
+            out.unlink()
+            flag_proc = run_cli(
+                "convert", str(Path(tmp) / "in.csv"),
+                "--scr-unit", "umol/L", "--out", str(out))
+            self.assertEqual(flag_proc.returncode, 0, flag_proc.stderr)
+            self.assertEqual(out.read_bytes(), column_bytes)
+
+    def test_mixed_scr_unit_column_refused_no_output(self):
+        text = ("age,sex,creatinine,scr_unit\n"
+                "60,M,1.2,mg/dL\n"
+                "50,F,88.4,umol/L\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("row 2", proc.stderr)
+            self.assertIn("mixes", proc.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_flag_disagrees_with_scr_unit_column_refused(self):
+        text = ("age,sex,creatinine,scr_unit\n"
+                "60,M,1.2,mg/dL\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text, "--scr-unit", "umol/L")
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("--scr-unit umol/L", proc.stderr)
+            self.assertIn("scr_unit column", proc.stderr)
+            self.assertIn("disagrees", proc.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_empty_scr_unit_cell_refused(self):
+        text = ("age,sex,creatinine,scr_unit\n"
+                "60,M,1.2,mg/dL\n"
+                "50,F,1.0,\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("row 2", proc.stderr)
+            self.assertIn("empty", proc.stderr)
+            self.assertFalse(out.exists())
+
+    def test_unknown_scr_unit_in_column_refused(self):
+        text = ("age,sex,creatinine,scr_unit\n"
+                "60,M,1.2,mmol/L\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("row 1", proc.stderr)
+            self.assertIn("not understood", proc.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_scr_unit_column_in_paediatric_mode(self):
+        text = ("age,sex,creatinine,height_cm,scr_unit\n"
+                "8,F,53.04,128,umol/L\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text, "--paediatric-schwartz")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            with out.open() as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertEqual(rows[0]["scr_used_mg_dl"], "0.6000")
+            self.assertEqual(rows[0]["egfr_schwartz_ml_min_1.73m2"], "88.1")
+
+    def test_scys_unit_column_matches_flag(self):
+        text = ("age,sex,creatinine,cystatin_c,scys_unit\n"
+                "60,M,1.2,1.0,mg/L\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text, "--scr-unit", "mg/dL")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("1 rows with cystatin C (mg/L)", proc.stdout)
+            column_bytes = out.read_bytes()
+            with out.open() as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertEqual(rows[0]["egfr_cr_cys_ml_min_1.73m2"], "76.8")
+            out.unlink()
+            flag_proc = run_cli(
+                "convert", str(Path(tmp) / "in.csv"),
+                "--scr-unit", "mg/dL", "--scys-unit", "mg/L",
+                "--out", str(out))
+            self.assertEqual(flag_proc.returncode, 0, flag_proc.stderr)
+            self.assertEqual(out.read_bytes(), column_bytes)
+
+    def test_bad_scys_unit_in_column_refused(self):
+        text = ("age,sex,creatinine,cystatin_c,scys_unit\n"
+                "60,M,1.2,1.0,mg/dL\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = self._convert(tmp, text, "--scr-unit", "mg/dL")
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("row 1", proc.stderr)
+            self.assertIn("cystatin C", proc.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", proc.stderr)
+
+
 class ReviewRegressionTests(unittest.TestCase):
     """Regressions pinned by the independent adversarial review
     (REVIEW.md): silent column loss, library-level sex validation,
