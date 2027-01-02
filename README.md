@@ -101,6 +101,8 @@ age 60, sex F, creatinine 106 umol/L (= 1.1991 mg/dL)
   eGFRcr-cys (CKD-EPI 2021): 56.0 mL/min/1.73 m2
 ```
 
+**Web page:** https://raktikoo.github.io/tools/egfr-batch/
+
 ## Install
 
 ```console
